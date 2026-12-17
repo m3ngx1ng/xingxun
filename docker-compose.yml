@@ -1,0 +1,182 @@
+version: "2.4"
+
+services:
+  xingxun-web:
+    image: xingxun-app:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: xingxun-web
+    command: ["/code/backend/start_web_prod.sh"]
+    working_dir: /code/backend
+    restart: unless-stopped
+    cpus: "${XINGXUN_WEB_CPUS:-0.50}"
+    cpu_shares: 768
+    pids_limit: 256
+    ports:
+      - "127.0.0.1:5001:5000"
+    environment:
+      TZ: Asia/Shanghai
+      XINGXUN_DATA_ROOT: ${XINGXUN_DATA_ROOT:-/data/xingxun}
+      NO_PROXY: localhost,127.0.0.1,icp_query,mongodb,rabbitmq
+      XINGXUN_MONGO_USERNAME: ${XINGXUN_MONGO_USERNAME:?请在.env中设置XINGXUN_MONGO_USERNAME}
+      XINGXUN_MONGO_PASSWORD: ${XINGXUN_MONGO_PASSWORD:?请在.env中设置XINGXUN_MONGO_PASSWORD}
+      XINGXUN_MONGO_HOST: mongodb
+      XINGXUN_MONGO_DB: ${XINGXUN_MONGO_DB:-xingxun}
+      XINGXUN_RABBITMQ_USERNAME: ${XINGXUN_RABBITMQ_USERNAME:?请在.env中设置XINGXUN_RABBITMQ_USERNAME}
+      XINGXUN_RABBITMQ_PASSWORD: ${XINGXUN_RABBITMQ_PASSWORD:?请在.env中设置XINGXUN_RABBITMQ_PASSWORD}
+      XINGXUN_RABBITMQ_HOST: rabbitmq
+      XINGXUN_ADMIN_USERNAME: ${XINGXUN_ADMIN_USERNAME:?请在.env中设置XINGXUN_ADMIN_USERNAME}
+      XINGXUN_ADMIN_PASSWORD: ${XINGXUN_ADMIN_PASSWORD:?请在.env中设置XINGXUN_ADMIN_PASSWORD}
+      XINGXUN_ENABLE_API_DOCS: "0"
+    volumes:
+      - ${XINGXUN_APP_DATA_DIR:-./data/xingxun}:${XINGXUN_DATA_ROOT:-/data/xingxun}
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import socket; sock = socket.create_connection(('127.0.0.1', 5000), 3); sock.close()\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      icp_query:
+        condition: service_started
+
+  xingxun-worker:
+    image: xingxun-app:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: xingxun-worker
+    command: ["/code/backend/start_worker_prod.sh"]
+    working_dir: /code/backend
+    restart: unless-stopped
+    cpus: "${XINGXUN_WORKER_CPUS:-0.60}"
+    cpu_shares: 256
+    pids_limit: 512
+    environment:
+      TZ: Asia/Shanghai
+      XINGXUN_DATA_ROOT: ${XINGXUN_DATA_ROOT:-/data/xingxun}
+      NO_PROXY: localhost,127.0.0.1,icp_query,mongodb,rabbitmq
+      XINGXUN_MONGO_USERNAME: ${XINGXUN_MONGO_USERNAME:?请在.env中设置XINGXUN_MONGO_USERNAME}
+      XINGXUN_MONGO_PASSWORD: ${XINGXUN_MONGO_PASSWORD:?请在.env中设置XINGXUN_MONGO_PASSWORD}
+      XINGXUN_MONGO_HOST: mongodb
+      XINGXUN_MONGO_DB: ${XINGXUN_MONGO_DB:-xingxun}
+      XINGXUN_RABBITMQ_USERNAME: ${XINGXUN_RABBITMQ_USERNAME:?请在.env中设置XINGXUN_RABBITMQ_USERNAME}
+      XINGXUN_RABBITMQ_PASSWORD: ${XINGXUN_RABBITMQ_PASSWORD:?请在.env中设置XINGXUN_RABBITMQ_PASSWORD}
+      XINGXUN_RABBITMQ_HOST: rabbitmq
+    volumes:
+      - ${XINGXUN_APP_DATA_DIR:-./data/xingxun}:${XINGXUN_DATA_ROOT:-/data/xingxun}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      icp_query:
+        condition: service_started
+
+  xingxun-agent:
+    image: xingxun-app:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: xingxun-agent
+    command: ["/code/backend/start_agent_prod.sh"]
+    working_dir: /code/backend
+    restart: unless-stopped
+    cpus: "${XINGXUN_AGENT_CPUS:-0.50}"
+    cpu_shares: 512
+    pids_limit: 256
+    environment:
+      TZ: Asia/Shanghai
+      XINGXUN_DATA_ROOT: ${XINGXUN_DATA_ROOT:-/data/xingxun}
+      NO_PROXY: localhost,127.0.0.1,icp_query,mongodb,rabbitmq
+      XINGXUN_MONGO_USERNAME: ${XINGXUN_MONGO_USERNAME:?请在.env中设置XINGXUN_MONGO_USERNAME}
+      XINGXUN_MONGO_PASSWORD: ${XINGXUN_MONGO_PASSWORD:?请在.env中设置XINGXUN_MONGO_PASSWORD}
+      XINGXUN_MONGO_HOST: mongodb
+      XINGXUN_MONGO_DB: ${XINGXUN_MONGO_DB:-xingxun}
+      XINGXUN_RABBITMQ_USERNAME: ${XINGXUN_RABBITMQ_USERNAME:?请在.env中设置XINGXUN_RABBITMQ_USERNAME}
+      XINGXUN_RABBITMQ_PASSWORD: ${XINGXUN_RABBITMQ_PASSWORD:?请在.env中设置XINGXUN_RABBITMQ_PASSWORD}
+      XINGXUN_RABBITMQ_HOST: rabbitmq
+      XINGXUN_AGENT_CONCURRENCY: ${XINGXUN_AGENT_CONCURRENCY:-1}
+    volumes:
+      - ${XINGXUN_APP_DATA_DIR:-./data/xingxun}:${XINGXUN_DATA_ROOT:-/data/xingxun}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  xingxun-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: xingxun-frontend
+    restart: unless-stopped
+    cpus: "${XINGXUN_FRONTEND_CPUS:-0.10}"
+    cpu_shares: 512
+    pids_limit: 128
+    ports:
+      - "5173:80"
+    depends_on:
+      xingxun-web:
+        condition: service_healthy
+
+  mongodb:
+    image: mongo:4.0.27
+    container_name: xingxun-mongodb
+    restart: unless-stopped
+    cpus: "${XINGXUN_MONGODB_CPUS:-0.40}"
+    cpu_shares: 768
+    pids_limit: 256
+    environment:
+      MONGO_INITDB_DATABASE: ${XINGXUN_MONGO_DB:-xingxun}
+      MONGO_INITDB_ROOT_USERNAME: ${XINGXUN_MONGO_USERNAME:?请在.env中设置XINGXUN_MONGO_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${XINGXUN_MONGO_PASSWORD:?请在.env中设置XINGXUN_MONGO_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - ${XINGXUN_MONGODB_DATA_DIR:-./data/mongodb-xingxun}:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongo --quiet --host 127.0.0.1 --username \"$${MONGO_INITDB_ROOT_USERNAME}\" --password \"$${MONGO_INITDB_ROOT_PASSWORD}\" --authenticationDatabase admin --eval 'quit(db.runCommand({ping:1}).ok ? 0 : 2)'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    hostname: ${XINGXUN_RABBITMQ_HOSTNAME:-xingxun-rabbitmq}
+    container_name: xingxun-rabbitmq
+    restart: unless-stopped
+    cpus: "${XINGXUN_RABBITMQ_CPUS:-0.30}"
+    cpu_shares: 512
+    pids_limit: 256
+    environment:
+      RABBITMQ_NODENAME: ${XINGXUN_RABBITMQ_NODENAME:-rabbit@xingxun-rabbitmq}
+      RABBITMQ_DEFAULT_USER: ${XINGXUN_RABBITMQ_USERNAME:?请在.env中设置XINGXUN_RABBITMQ_USERNAME}
+      RABBITMQ_DEFAULT_PASS: ${XINGXUN_RABBITMQ_PASSWORD:?请在.env中设置XINGXUN_RABBITMQ_PASSWORD}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: -rabbit consumer_timeout 36000000
+      TZ: Asia/Shanghai
+    volumes:
+      - ${XINGXUN_RABBITMQ_DATA_DIR:-./data/rabbitmq-xingxun}:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 15s
+      retries: 12
+      start_period: 60s
+
+  icp_query:
+    build:
+      context: ./backend/icp_query
+      dockerfile: Dockerfile
+    container_name: xingxun-icp-query
+    restart: unless-stopped
+    cpus: "${XINGXUN_ICP_CPUS:-0.20}"
+    cpu_shares: 256
+    pids_limit: 256
+    volumes:
+      - ./data/icp:/data/icp

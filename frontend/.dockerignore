@@ -1,0 +1,12 @@
+node_modules
+.npm-cache
+.pnpm-store
+.build-check
+dist
+dist-ssr
+npm-debug.log
+yarn-error.log
+.git
+.env.local
+.vscode
+.idea

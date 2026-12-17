@@ -1,0 +1,428 @@
+import os
+import copy
+import yaml
+import sys
+import shutil
+from urllib.parse import quote
+basedir = os.path.abspath(os.path.dirname(__file__))
+
+import time
+
+_config_cache = {
+    "data": None,
+    "last_update": 0
+}
+CACHE_TTL = 30  # 30 seconds cache
+
+SHODAN_QUERY_PLUGIN_DEFAULT = {
+    "enable": False,
+    "api_key": "",
+    "max_ips": 3,
+    "max_page": 1,
+}
+
+def get_system_config_value(key, default):
+    try:
+        now = time.time()
+        if _config_cache["last_update"] > 0 and now - _config_cache["last_update"] < CACHE_TTL:
+            config_data = _config_cache["data"]
+        else:
+            from app.utils.conn import conn_db
+            doc = conn_db('system_config').find_one({"_id": "general_config"})
+            if doc:
+                config_data = doc
+                _config_cache["data"] = doc
+                _config_cache["last_update"] = now
+            else:
+                config_data = {}
+        
+        return config_data.get(key, default)
+    except Exception:
+        return default
+
+def clear_system_config_cache():
+    _config_cache["last_update"] = 0
+
+DYNAMIC_PROPERTIES = {
+    "FOFA_KEY", "FOFA_URL", "FOFA_MAX_PAGE", "FOFA_PAGE_SIZE",
+    "TOP_10", "FILE_LEAK_TOP_2k", "DOMAIN_DICT_2W",
+    "DINGDING_SECRET", "DINGDING_ACCESS_TOKEN",
+    "FEISHU_WEBHOOK", "FEISHU_SECRET", "WX_WORK_WEBHOOK",
+    "EMAIL_HOST", "EMAIL_PORT", "EMAIL_USERNAME", "EMAIL_PASSWORD", "EMAIL_TO",
+    "GITHUB_TOKEN", "DOMAIN_BRUTE_CONCURRENT", "ALT_DNS_CONCURRENT",
+    "PROXY_URL", "COMPANY_QUERY_PROXY_URL", "EXTERNAL_COMMAND_PROXY_URL", "NMAP_PROXY_URL", "GITHUB_PROXY_URL", "QUERY_PLUGIN_CONFIG", "WEB_HOOK_URL", "WEB_HOOK_TOKEN",
+    "AUTH", "API_KEY",
+    "RISKBIRD_ENABLED", "RISKBIRD_TOKEN", "PUSH_OPTIONS",
+    "TG_BOT_TOKEN", "TG_CHAT_ID", "SO_SEARCH_COOKIE", "BING_SEARCH_COOKIE",
+    "SEARCH_ENGINE_USER_AGENT", "SO_SEARCH_QUERY_TEMPLATES",
+    "BING_SEARCH_QUERY_TEMPLATES", "MCP_CONFIG"
+}
+
+DYNAMIC_KEYS_MAP = {
+    "TOP_10": "port_top_10",
+    "FILE_LEAK_TOP_2k": "file_leak_dict",
+    "DOMAIN_DICT_2W": "domain_dict",
+    "WX_WORK_WEBHOOK": "wx_work_webhook",
+    "WEB_HOOK_URL": "webhook_url",
+    "WEB_HOOK_TOKEN": "webhook_token",
+    "RISKBIRD_ENABLED": "riskbird_enabled",
+    "RISKBIRD_TOKEN": "riskbird_token",
+    "PUSH_OPTIONS": "push_options",
+    "SO_SEARCH_COOKIE": "so_search_cookie",
+    "BING_SEARCH_COOKIE": "bing_search_cookie",
+    "SEARCH_ENGINE_USER_AGENT": "search_engine_user_agent",
+    "SO_SEARCH_QUERY_TEMPLATES": "so_search_query_templates",
+    "BING_SEARCH_QUERY_TEMPLATES": "bing_search_query_templates",
+    "MCP_CONFIG": "mcp_config",
+}
+
+class ConfigMeta(type):
+    def __getattr__(cls, name):
+        if name in DYNAMIC_PROPERTIES:
+            if name == "AUTH" and "XINGXUN_AUTH" in os.environ:
+                return os.environ["XINGXUN_AUTH"].strip().lower() in {
+                    "1",
+                    "true",
+                    "yes",
+                    "on",
+                }
+            if name == "API_KEY" and "XINGXUN_API_KEY" in os.environ:
+                return os.environ["XINGXUN_API_KEY"]
+            db_key = DYNAMIC_KEYS_MAP.get(name, name.lower())
+            default_val = getattr(cls, "_" + name, None)
+            value = get_system_config_value(db_key, default_val)
+            if name == "QUERY_PLUGIN_CONFIG":
+                plugin_config = copy.deepcopy(value) if isinstance(value, dict) else {}
+                shodan_config = dict(SHODAN_QUERY_PLUGIN_DEFAULT)
+                current_shodan = plugin_config.get("shodan")
+                if isinstance(current_shodan, dict):
+                    shodan_config.update(current_shodan)
+                plugin_config["shodan"] = shodan_config
+                return plugin_config
+            if name == "MCP_CONFIG":
+                value = copy.deepcopy(value) if isinstance(value, dict) else {}
+                defaults = dict(cls._MCP_CONFIG)
+                defaults.update(value)
+                return defaults
+            
+            return value
+        raise AttributeError(f"type object 'Config' has no attribute '{name}'")
+
+
+class Config(object, metaclass=ConfigMeta):
+    CELERY_BROKER_URL = "redis://127.0.0.1:6379/0"
+
+    MONGO_DB = 'xingxun'
+    MONGO_URL = 'mongodb://127.0.0.1:27017/'
+
+    TMP_PATH = os.path.join(basedir, 'tmp')
+    if not os.path.exists(TMP_PATH):
+        os.mkdir(TMP_PATH)
+    # 01：对话工作区必须是真实目录且三个容器共享（同一数据卷），
+    #     否则 Web 上传的文件 Worker 读不到，Agent 写的脚本也无法执行。
+    WORKSPACE_PATH = os.environ.get('XINGXUN_WORKSPACE_DIR') or '/data/xingxun/workspace'
+    _system_massdns = shutil.which("massdns")
+    if _system_massdns:
+        MASSDNS_BIN = _system_massdns
+    else:
+        MASSDNS_BIN = os.path.join(basedir, 'tools/massdns')
+    SCREENSHOT_JS = os.path.join(basedir, 'tools/screenshot.js')
+    SCREENSHOT_DIR = os.path.join(basedir, 'tmp_screenshot')
+    SCREENSHOT_FAIL_IMG = os.path.join(basedir, 'dicts/noscreenshot.jpg')
+    DRIVER_JS = os.path.join(basedir, 'tools/driver.js')
+    DRIVER_PPTR_JS = os.path.join(basedir, 'tools/driver_pptr.js')
+
+    DOMAIN_DICT_TEST = os.path.join(basedir, 'dicts/domain_dict_test.txt')
+    _DOMAIN_DICT_2W = os.path.join(basedir, 'dicts/domain_2w.txt')
+    DNS_SERVER = os.path.join(basedir, 'dicts/dnsserver.txt')
+
+    CDN_JSON_PATH = os.path.join(basedir, 'dicts/cdn_info.json')
+
+    # WebInfoHunter 规则文件
+    WIH_RULE_PATH = os.path.join(basedir, "dicts/wih_rules.yml")
+    WIH_BIN_PATH = shutil.which("wih") or os.path.join(basedir, "tools/wih/wih")
+
+    black_domain_path = os.path.join(basedir, 'dicts/blackdomain.txt')
+    black_hexie_path = os.path.join(basedir, 'dicts/blackhexie.txt')
+    black_asset_site = os.path.join(basedir, 'dicts/black_asset_site.txt')
+    altdns_dict_path = os.path.join(basedir, 'dicts/altdnsdict.txt')
+
+    web_app_rule = os.path.join(basedir, 'dicts/webapp.json')
+    dns_query_plugin_path = os.path.join(basedir, 'services/dns_query_plugin')
+
+    TOP_1000 = "1,3-4,6-7,9,13,17,19-26,30,32-33,37,42-43,49,53,68-70,79-85,88-90,99-100,106,109-111,113,119,125,135,139,143-144,146,161,163,179,199,211-212,222,254-256,259,264,280,301,306,311,340,366,389,406-407,416-417,425,427,443-445,458,464-465,481,497,500,512-515,524,541,543-546,548,554-555,563,587,593,616-617,623,625,631,636,646,648,666-668,683,687,691,700,705,711,714,720,722,726,749,765,777,783,787,800-801,808,843,873,880,888,898,900-903,911-912,981,987,990,992-993,995,999-1002,1007,1009-1011,1021-1100,1102,1104-1108,1110-1114,1117,1119,1121-1124,1126,1130-1132,1137-1138,1141,1145,1147-1149,1151-1152,1154,1163-1166,1169,1174-1175,1183,1185-1187,1192,1194,1198-1199,1201,1213,1216-1218,1233-1234,1236,1244,1247-1248,1259,1271-1272,1277,1287,1296,1300-1301,1309-1311,1322,1328,1334,1337,1352,1417,1433-1434,1443,1455,1461,1494,1500-1501,1503,1521,1524,1533,1556,1580,1583,1594,1600,1641,1658,1666-1667,1687-1688,1700,1717-1721,1723,1755,1761,1782-1783,1801,1805,1812,1839-1840,1862-1864,1875,1900,1914,1935,1947,1971-1972,1974,1984,1998-2010,2013,2020-2022,2030,2033-2035,2038,2040-2043,2045-2049,2065,2068,2099-2100,2103,2105-2107,2111,2119,2121,2126,2135,2144,2160-2161,2170,2179,2181,2190-2191,2196,2200,2222,2233,2251,2260,2288,2301,2323,2366,2375,2379,2381-2383,2393-2394,2399,2401,2443,2492,2500,2522,2525,2557,2601-2602,2604-2605,2607-2608,2638,2701-2702,2710,2717-2718,2725,2800,2809,2811,2869,2875,2888,2909-2910,2920,2967-2968,2998,3000-3001,3003,3005-3007,3011,3013,3017,3030-3031,3052,3071,3077,3128,3168,3211,3221,3260-3261,3268-3269,3283,3300-3301,3306,3322-3325,3333,3351,3367,3369-3372,3389-3390,3404,3476,3493,3517,3520,3527,3546,3551,3580,3659,3689-3690,3703,3737,3766,3772-3773,3784,3800-3801,3809,3814,3826-3828,3851,3869,3871,3878,3880,3888-3889,3905,3914,3918,3920,3945,3971,3986,3995,3998,4000-4006,4045,4111,4125-4126,4129,4224,4242,4279,4321,4343,4369,4443-4446,4449,4550,4560,4567,4662,4848,4899-4900,4998,5000-5004,5006,5009,5030,5033,5050-5051,5054,5060-5061,5080,5087,5100-5102,5111,5120,5151,5190,5200,5214,5221-5222,5225-5226,5269,5280,5298,5355,5357,5387,5405,5414,5431-5432,5440,5500,5510,5544,5550,5555,5560,5566,5601,5631-5633,5666,5672,5678-5679,5718,5722,5730,5800-5802,5810-5811,5815,5822,5825,5850,5859,5862,5877,5900-5904,5906-5907,5910-5911,5915,5922,5925,5950,5952,5959-5963,5987-5989,5998-6007,6009,6025,6059,6080,6093,6100-6101,6106,6112,6123,6129,6156,6161,6182,6346,6379,6389,6443,6502,6510,6543,6547,6565-6567,6580,6646,6666-6669,6689,6692,6699,6779,6788-6789,6792,6839,6881,6901,6969,7000-7008,7019,7025,7070,7100,7103,7106,7180,7182,7200-7201,7337,7402,7435,7443,7474,7496,7512,7625,7627,7676,7680,7687,7741,7777-7778,7800,7911,7920-7921,7937-7938,7999-8002,8007-8011,8016,8020-8022,8025,8030-8033,8040-8042,8045,8050,8060,8069-8070,8080-8091,8093,8099-8100,8123-8124,8161,8180-8181,8188,8192-8194,8200,8222,8254,8290-8292,8300,8333,8383,8400,8402,8443,8480-8481,8500,8600,8649,8651-8652,8654,8701,8744,8800,8873,8888-8889,8898-8899,8983,8989,8994,9000-9003,9009-9011,9040,9043,9050,9071,9080-9083,9090-9092,9094-9095,9099-9103,9110-9111,9200,9207,9220,9222,9290,9293,9300,9389,9391-9392,9415,9418,9443,9485,9500,9502-9503,9535,9575,9593-9595,9618,9666,9876-9878,9898,9900,9917,9929,9943-9944,9968,9987-9988,9994-10004,10009-10010,10012,10020,10024-10025,10030,10033,10050-10051,10080-10082,10101,10180,10215,10243,10250-10252,10255-10256,10566,10616-10617,10621,10626,10628-10629,10666,10778,11000-11001,11080,11110-11111,11211,11443,11967,12000,12174,12234,12265,12306,12345,12669,12750,12801-12804,12999,13456,13562,13722,13782-13783,14000,14238,14441-14442,15000,15002-15004,15660,15672,15742,16000-16001,16010,16012,16016,16018,16020,16030,16080,16113,16666,16992-16993,17877,17988,18040,18080,18089,18101,18988,19101,19283,19315,19350,19780,19801,19842,19888,19890,20000,20005-20006,20031,20221-20222,20828,20880,21000,21443,21571,22939,23502,24444,24800,25672,25734-25735,26214,27000,27017-27018,27352-27353,27355-27356,27715,28201,30000,30718,30951,31038,31337,32768-32785,33354,33899,34451,34528,34571-34573,35500,36359,37257,37310,38243,38292,38914,39297,40193,40654,40911,41084,41414,41511,42424,42510,43761,44176,44442-44443,44501,44838,45100,46675,48080,49152-49161,49163,49165-49167,49175-49176,49400,49664-49667,49670,49692,49697,49999-50003,50006,50010,50020,50070,50075,50090-50091,50095,50100,50105,50300,50389,50470,50475,50500,50636,50800,51103,51493,52673,52822,52848,52869,54045,54321,54328,54345,54485,54488,55055-55056,55555,55600,56341,56737-56738,57294,57797,58080,58316,60000,60010,60020,60030,60443,61532,61616,61900,62078,63331,64623,64680,65000,65129,65389,65512,6677,8484,8360,7080,41516,8880,8881,3505,1980,8003,8004,8006,8012,7890,86,8280,8028,9060,38501,38888,28017,8053,889,9085"
+
+    # 这里有大概250个端口
+    TOP_100 = "1000,10000,10001,10030,1024,10250,10255,10256,10443,1080,1099,110,111,11211,123,12300,1234,12345,12578,13000,135,137,138,139,14000,143,1433,1434,1443,15000,15001,15002,1515,1521,16030,18001,18080,18081,1883,1988,2000,20000,20121,2049,2080,2081,2082,2083,2086,2087,20880,2096,21,2181,22,2222,22222,2323,25,2525,25672,26,27017,3000,30000,30001,30002,30003,30005,3001,30017,3002,3003,30080,3050,3306,3307,3333,3389,33890,3390,3446,3542,3689,389,4000,40001,4007,4040,443,4430,4433,444,4443,4444,445,465,4848,5000,5001,5002,5003,5005,50050,5006,50060,5007,50070,50075,50090,5050,5060,5222,5357,5432,554,5555,55555,5601,5671,5672,5673,5678,5801,587,5985,5986,6000,6060,6066,6080,6379,6380,6443,6446,6588,666,6665,6666,6699,6780,6868,7000,7001,7002,7003,7005,7010,7019,7070,7071,7080,7180,7443,7547,777,7776,7777,80,800,8000,8001,8002,8003,8005,8006,8008,8009,801,8010,8020,8025,8030,8031,8032,8060,8069,8080,8081,8082,8083,8084,8085,8086,8087,8088,8089,8090,8091,8092,8098,8099,81,8123,8150,8161,8162,8166,8180,8181,8191,82,8288,83,84,8443,8480,85,8686,873,8765,88,880,8800,8848,888,8880,8883,8887,8888,8889,8890,8899,8983,8989,8999,9000,9001,9002,9003,9080,9083,9090,9091,9099,9100,9109,9171,9172,9191,9200,9201,9202,9300,9301,9302,9443,9527,9529,9864,9870,9876,9944,999,9998,9999,8100"
+
+    # 常见16个WEB端口
+    _TOP_10 = "80,443,8443,8080,8081,8888,8089,5000,5001,8085,800,81,9000,88,8001,8090"
+
+    _FOFA_KEY = ""
+    _FOFA_URL = "https://fofa.info"
+    _FOFA_MAX_PAGE = 5      # 最大查询页数
+    _FOFA_PAGE_SIZE = 2000  # 每页2000条
+
+    _AUTH = False
+    _API_KEY = ""
+
+    _RISKBIRD_ENABLED = False
+    _RISKBIRD_TOKEN = ""
+
+    # BLACK_IPS = ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "0.0.0.0/8"]
+    BLACK_IPS = ["127.0.0.0/8", "0.0.0.0/8"]
+
+    GEOIP_ASN = ""
+    GEOIP_CITY = ""
+
+    _FILE_LEAK_TOP_2k = os.path.join(basedir, 'dicts/file_top_2000.txt')
+    FILE_LEAK_TOP_200 = os.path.join(basedir, 'dicts/file_top_200.txt')
+
+    DOMAIN_MAX_LEN = 25  # 不包括下发的目标域名长度，
+
+    _DINGDING_SECRET = ""
+    _DINGDING_ACCESS_TOKEN = ""
+
+    _FEISHU_WEBHOOK = ""
+    _FEISHU_SECRET = ""
+
+    _WX_WORK_WEBHOOK = ""
+
+    _EMAIL_HOST = ""
+    _EMAIL_PORT = ""
+    _EMAIL_USERNAME = ""
+    _EMAIL_PASSWORD = ""
+    _EMAIL_TO = ""
+    # FORBIDDEN_DOMAINS = ["gov.cn", "edu.cn", "org.cn"]
+    FORBIDDEN_DOMAINS = []
+
+    _GITHUB_TOKEN = ""
+    GITHUB_HASH_FILE = os.path.join(TMP_PATH, 'github.hash')
+
+    # 域名爆破并发数
+    _DOMAIN_BRUTE_CONCURRENT = 100
+    # 组合生成的域名爆破并发数
+    _ALT_DNS_CONCURRENT = 100
+
+    # 01：通用 HTTP 代理：站点探测/抓取、爬虫、文件泄露、Host 碰撞、搜索引擎、
+    # FOFA/域名查询插件、官方 CVE 情报，以及使用 http_req 的推送和 Webhook。
+    # 不控制 GitHub 专用请求、企业查询、外部命令、截图浏览器及独立套接字连接。
+    _PROXY_URL = ""
+    # 02：企业查询代理：风鸟及传给 ICP 服务的上游备案查询代理。
+    # 本机到 icp_query 容器的内部请求不通过该代理。
+    _COMPANY_QUERY_PROXY_URL = ""
+    # 03：外部工具原生代理：WIH 的 --proxy、Nuclei 的 -proxy。
+    # MassDNS 的 UDP DNS、Nmap 的端口扫描/主机探活/OS 识别需要网络层转发；
+    # 设置 HTTP_PROXY 环境变量或 Nmap --proxies 不能覆盖这些流量。
+    _EXTERNAL_COMMAND_PROXY_URL = ""
+    # 04：Nmap 原生代理：仅其支持的版本识别/NSE 连接，使用无认证 HTTP/SOCKS4；
+    # 端口扫描、主机探活、OS 识别及目标 DNS 解析仍使用容器网络出口。
+    _NMAP_PROXY_URL = ""
+    # 05：GitHub 代理：代码搜索、文件/提交信息、CVE 仓库、工具发布、动态监控
+    # 和 Token 状态检查。留空显式直连，不继承通用代理或环境变量代理。
+    _GITHUB_PROXY_URL = ""
+
+    _QUERY_PLUGIN_CONFIG = dict()
+    _MCP_CONFIG = {
+        "enable": False,
+        "transport": "stdio",
+        "api_url": "",
+        "api_token": "",
+        "server_path": "",
+        "request_timeout": 30,
+    }
+
+    _WEB_HOOK_URL = ""
+    _WEB_HOOK_TOKEN = ""
+    _WX_WORK_WEBHOOK = ""
+
+    _TG_BOT_TOKEN = ""
+    _TG_CHAT_ID = ""
+
+    _PUSH_OPTIONS = ['task_complete', 'github_leak', 'github_cve', 'github_tools', 'github_hackers', 'asset_site']
+
+    _SO_SEARCH_COOKIE = ""
+    _BING_SEARCH_COOKIE = ""
+    _SEARCH_ENGINE_USER_AGENT = ""
+    _SO_SEARCH_QUERY_TEMPLATES = (
+        'site:"{domain}"\n'
+        'site:{domain} admin\n'
+        'site:{domain} \u7ba1\u7406|\u540e\u53f0\n'
+        'site:{domain} login\n'
+        'site:{domain} api'
+    )
+    _BING_SEARCH_QUERY_TEMPLATES = (
+        'site:{domain}\n'
+        'site:{domain} admin\n'
+        'site:{domain} \u7ba1\u7406|\u540e\u53f0\n'
+        'site:{domain} \u767b\u9646|\u5bc6\u7801\n'
+        'site:{domain} login\n'
+        'site:{domain} manage\n'
+        'site:{domain} dashboard\n'
+        'site:{domain} api\n'
+        'site:{domain} console'
+    )
+
+
+try:
+    with open(os.path.join(basedir, 'config.yaml')) as f:
+        y = yaml.load(f, Loader=yaml.SafeLoader)
+    Config.MONGO_URL = y["MONGO"]["URI"]
+    Config.MONGO_DB = y["MONGO"]["DB"]
+
+    Config.CELERY_BROKER_URL = y["CELERY"]["BROKER_URL"]
+
+    # *** Fofa 配置 ***
+    Config._FOFA_KEY = y["FOFA"]["KEY"]
+    if y["FOFA"].get("URL"):
+        Config._FOFA_URL = y["FOFA"]["URL"]
+
+    if y["FOFA"].get("MAX_PAGE"):
+        Config._FOFA_MAX_PAGE = y["FOFA"]["MAX_PAGE"]
+
+    if y["FOFA"].get("PAGE_SIZE"):
+        Config._FOFA_PAGE_SIZE = y["FOFA"]["PAGE_SIZE"]
+
+    # *** GEOIP 配置 ***
+    Config.GEOIP_CITY = y["GEOIP"]["CITY"]
+    Config.GEOIP_ASN = y["GEOIP"]["ASN"]
+
+    Config._AUTH = y["XINGXUN"]["AUTH"]
+    Config._API_KEY = y["XINGXUN"]["API_KEY"]
+    Config.BLACK_IPS = y["XINGXUN"]["BLACK_IPS"]
+
+    # *** TOP 10 端口设置 ***
+    if y["XINGXUN"].get("PORT_TOP_10"):
+        Config._TOP_10 = y["XINGXUN"]["PORT_TOP_10"]
+
+    # *** 文件泄漏字典 ***
+    if y["XINGXUN"].get("FILE_LEAK_DICT"):
+        file_leak_dict = y["XINGXUN"]["FILE_LEAK_DICT"]
+        if os.path.isfile(file_leak_dict):
+            Config._FILE_LEAK_TOP_2k = file_leak_dict
+        else:
+            print("Warning {} is not file".format(file_leak_dict))
+
+    # *** 域名爆破字典 ***
+    if y["XINGXUN"].get("DOMAIN_DICT"):
+        domain_dict = y["XINGXUN"]["DOMAIN_DICT"]
+        if os.path.isfile(domain_dict):
+            Config._DOMAIN_DICT_2W = domain_dict
+        else:
+            print("Warning {} is not file".format(domain_dict))
+
+    # *** 禁止域名配置 ***
+    forbidden_domains = y["XINGXUN"].get("FORBIDDEN_DOMAINS")
+    if forbidden_domains is None:
+        pass
+    else:
+        Config.FORBIDDEN_DOMAINS = []
+        if not isinstance(forbidden_domains, list):
+            print("xingxun.forbidden_domains is not list")
+            sys.exit(-1)
+        elif forbidden_domains:
+            Config.FORBIDDEN_DOMAINS = forbidden_domains
+
+    # *** 钉钉配置 ***
+    if y.get("DINGDING"):
+        if y["DINGDING"].get("SECRET"):
+            Config._DINGDING_SECRET = y["DINGDING"]["SECRET"]
+
+        if y["DINGDING"].get("ACCESS_TOKEN"):
+            Config._DINGDING_ACCESS_TOKEN = y["DINGDING"]["ACCESS_TOKEN"]
+
+    # *** 邮箱配置 ***
+    if y.get("EMAIL"):
+        if y["EMAIL"].get("HOST"):
+            Config._EMAIL_HOST = y["EMAIL"]["HOST"]
+
+        if y["EMAIL"].get("PORT"):
+            Config._EMAIL_PORT = int(y["EMAIL"]["PORT"])
+
+        if y["EMAIL"].get("USERNAME"):
+            Config._EMAIL_USERNAME = y["EMAIL"]["USERNAME"]
+
+        if y["EMAIL"].get("PASSWORD"):
+            Config._EMAIL_PASSWORD = y["EMAIL"]["PASSWORD"]
+
+        if y["EMAIL"].get("TO"):
+            Config._EMAIL_TO = y["EMAIL"]["TO"]
+
+    # *** GITHUB TOKEN 配置 ***
+    if y.get("GITHUB"):
+        if y["GITHUB"].get("TOKEN"):
+            Config._GITHUB_TOKEN = y["GITHUB"]["TOKEN"]
+
+    # *** 域名爆破并发数 ***
+    domain_concurrent = y["XINGXUN"].get("DOMAIN_BRUTE_CONCURRENT")
+    if domain_concurrent:
+        Config._DOMAIN_BRUTE_CONCURRENT = int(domain_concurrent)
+
+    # *** 组合生成的域名爆破并发数 ***
+    alt_dns_concurrent = y["XINGXUN"].get("ALT_DNS_CONCURRENT")
+    if alt_dns_concurrent:
+        Config._ALT_DNS_CONCURRENT = int(alt_dns_concurrent)
+
+    # *** 代理配置 ***
+    if y.get("PROXY"):
+        if y["PROXY"].get("HTTP_URL"):
+            Config._PROXY_URL = y["PROXY"]["HTTP_URL"]
+
+    # *** 域名查询插件配置 ***
+    if y.get("QUERY_PLUGIN"):
+        query_plugin_conf = y["QUERY_PLUGIN"]
+        if isinstance(query_plugin_conf, dict):
+            Config._QUERY_PLUGIN_CONFIG = query_plugin_conf
+
+    # *** WEBHOOK 配置文件 ***
+    if y.get("WEBHOOK"):
+        if y["WEBHOOK"].get("URL"):
+            Config._WEB_HOOK_URL = y["WEBHOOK"]["URL"]
+        if y["WEBHOOK"].get("TOKEN"):
+            Config._WEB_HOOK_TOKEN = y["WEBHOOK"]["TOKEN"]
+
+    # *** 飞书消息推送配置 ***
+    if y.get("FEISHU"):
+        if y["FEISHU"].get("WEBHOOK_URL"):
+            Config._FEISHU_WEBHOOK = y["FEISHU"]["WEBHOOK_URL"]
+        if y["FEISHU"].get("SECRET"):
+            Config._FEISHU_SECRET = y["FEISHU"]["SECRET"]
+
+    # *** 企业微信推送配置 ***
+    if y.get("WXWORK"):
+        if y["WXWORK"].get("WEBHOOK_URL"):
+            Config._WX_WORK_WEBHOOK = y["WXWORK"]["WEBHOOK_URL"]
+
+except Exception as e:
+    print("Parse config.yaml error {}".format(e))
+    sys.exit(-1)
+
+
+# 生产容器优先使用环境变量注入基础设施凭证。账号密码单独传入时在
+# Python 内进行 URL 编码，避免 @、:、/、% 等字符破坏连接字符串。
+mongo_username = os.getenv("XINGXUN_MONGO_USERNAME")
+mongo_password = os.getenv("XINGXUN_MONGO_PASSWORD")
+mongo_url = Config.MONGO_URL
+if mongo_username is not None and mongo_password is not None:
+    mongo_url = "mongodb://{}:{}@{}:{}/?authSource={}".format(
+        quote(mongo_username, safe=""),
+        quote(mongo_password, safe=""),
+        os.getenv("XINGXUN_MONGO_HOST", "mongodb"),
+        os.getenv("XINGXUN_MONGO_PORT", "27017"),
+        quote(os.getenv("XINGXUN_MONGO_AUTH_SOURCE", "admin"), safe=""),
+    )
+Config.MONGO_URL = os.getenv("XINGXUN_MONGO_URL", mongo_url)
+Config.MONGO_DB = os.getenv("XINGXUN_MONGO_DB", Config.MONGO_DB)
+
+rabbitmq_username = os.getenv("XINGXUN_RABBITMQ_USERNAME")
+rabbitmq_password = os.getenv("XINGXUN_RABBITMQ_PASSWORD")
+rabbitmq_url = Config.CELERY_BROKER_URL
+if rabbitmq_username is not None and rabbitmq_password is not None:
+    rabbitmq_url = "amqp://{}:{}@{}:{}/{}".format(
+        quote(rabbitmq_username, safe=""),
+        quote(rabbitmq_password, safe=""),
+        os.getenv("XINGXUN_RABBITMQ_HOST", "rabbitmq"),
+        os.getenv("XINGXUN_RABBITMQ_PORT", "5672"),
+        quote(os.getenv("XINGXUN_RABBITMQ_VHOST", "/"), safe=""),
+    )
+Config.CELERY_BROKER_URL = os.getenv("XINGXUN_CELERY_BROKER_URL", rabbitmq_url)

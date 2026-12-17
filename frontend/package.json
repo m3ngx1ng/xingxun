@@ -1,0 +1,32 @@
+{
+  "name": "xingxun-frontend-rebuild",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@ant-design/icons-vue": "^7.0.1",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/lang-yaml": "^6.1.3",
+    "@codemirror/theme-one-dark": "^6.1.3",
+    "ant-design-vue": "^4.2.6",
+    "axios": "^1.15.0",
+    "codemirror": "^6.0.2",
+    "echarts": "^6.1.0",
+    "markdown-it": "^14.1.0",
+    "vue": "^3.5.32",
+    "vue-codemirror": "^6.1.1",
+    "vue-router": "^5.0.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.4",
+    "unplugin-auto-import": "^21.0.0",
+    "unplugin-vue-components": "^32.1.0",
+    "vite": "^5.4.21",
+    "vite-plugin-compression": "^0.5.1"
+  }
+}

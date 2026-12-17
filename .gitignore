@@ -1,0 +1,116 @@
+# =========================
+# 环境变量与敏感凭证（仅提交示例文件）
+# =========================
+.env
+.env.*
+!.env.example
+!.env.example.*
+.env.xingxun
+.env.before-xingxun
+server.txt
+apikey.txt
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+
+# 本地实际生效的配置文件与私有配置
+backend/config-docker.yaml
+backend/app/config.yaml
+backend/*.local.yaml
+backend/*.local.yml
+*.secret.yaml
+*.secret.yml
+
+# =========================
+# 运行时数据与持久化目录
+# =========================
+data/*
+!data/README.md
+backend/app/tmp/
+backend/app/tmp_screenshot/
+backend/celerybeat-schedule.db
+backend/*.log
+*.log
+
+# GeoLite2 地理数据库体积较大且有独立许可，请按 README 自行下载
+backend/GeoLite2/*.mmdb
+
+# =========================
+# Python
+# =========================
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+.xingxun-test-venv/
+backend/.venv-docker/
+backend/icp_query/venv/
+backend/xingxun-npoc/build/
+backend/xingxun-npoc/*.egg-info/
+
+# =========================
+# Node / 前端
+# =========================
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.npm-cache/
+frontend/.pnpm-store/
+frontend/.build-check/
+frontend/vite.config.local.*
+frontend/.env.local
+frontend/.env.*.local
+
+# =========================
+# 测试、覆盖率与临时产物
+# =========================
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+tmp/
+tmp.txt
+/build/
+/dist/
+*.tsbuildinfo
+*.zip
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# =========================
+# 本地调试脚本、截图与参考项目（不随仓库发布）
+# =========================
+.agent-check/
+.agents/
+.screenshots/
+.trae/
+AGENT_PLAN.md
+醒巡-Agent能力建设策划案.md
+pi-main/
+pi-main.zip
+data-server-bak.zip
+reference/
+lab/
+test/
+/fingerprint_new/
+
+# =========================
+# 说明类图表与本地检查产物
+# =========================
+*graph.md
+architecture_graphs/
+
+# =========================
+# IDE 与操作系统
+# =========================
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini

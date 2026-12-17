@@ -1,0 +1,26 @@
+version: "2.4"
+
+# WSL 本地调试覆盖：MongoDB 使用 Docker 管理的 Linux named volume，
+# 避免在 /mnt/* Windows 挂载盘上运行 WiredTiger。
+services:
+  # 应用容器内可用 host.docker.internal 访问 WSL 宿主机上的本地服务
+  # （例如本地大模型 OpenAI 兼容接口 http://host.docker.internal:9090/v1）。
+  xingxun-web:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  xingxun-worker:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  xingxun-agent:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  mongodb:
+    volumes:
+      - xingxun-mongodb-wsl:/data/db
+  rabbitmq:
+    volumes:
+      - xingxun-rabbitmq-wsl:/var/lib/rabbitmq
+
+volumes:
+  xingxun-mongodb-wsl:
+  xingxun-rabbitmq-wsl:
