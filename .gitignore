@@ -99,6 +99,7 @@ reference/
 lab/
 test/
 /fingerprint_new/
+docker-compose.wsl.yml
 
 # =========================
 # 说明类图表与本地检查产物
