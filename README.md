@@ -21,7 +21,7 @@
 
 ---
 
-![2](https://gitee.com/star3119391396/cloudimage/raw/master/img/2.png)
+![2](%E5%9B%BE%E7%89%87%E6%96%87%E4%BB%B6/README/assets/2.png)
 
 ## 一、核心能力：可配置的安全 Agent
 
@@ -35,7 +35,7 @@
 - 平台内置 `src-skill` 渗透测试技能（已适配本平台路径与工具约定），并提供 `vuln-triage`、`asset-inventory`、`evidence-collect` 等示例技能，可作为编写自己技能的模板。
 - 技能正文支持 Markdown，可写清步骤、红线、输出格式与证据要求；适合沉淀漏洞验证 SOP、Web 渗透流程、报告模板、特定厂商设备检查项等。
 
-![image-20261217192914960](https://gitee.com/star3119391396/cloudimage/raw/master/img/image-20261217192914960.png)
+![image-20261217192914960](%E5%9B%BE%E7%89%87%E6%96%87%E4%BB%B6/README/assets/image-20261217192914960.png)
 
 ### 2. MCP（模型上下文协议）：接入外部工具生态
 
@@ -65,7 +65,7 @@
 - 支持最短触发间隔、同一任务最多次数限制、是否在运行结束后推送结果（含 outbox 队列）。
 - 结合内置的渗透测试模式与 `src-skill`，可形成：资产发现任务完成 → 自动触发 Agent → 复用资产/服务/指纹数据 → 用 `toolbox__nmap` / `toolbox__nuclei` / 自写脚本验证 → 保存证据到工作空间 → `record_finding` 分级落库 → 人工复核 → 态势感知。
 
-![1797503814273](https://gitee.com/star3119391396/cloudimage/raw/master/img/1797503814273.png)
+![1797503814273](%E5%9B%BE%E7%89%87%E6%96%87%E4%BB%B6/README/assets/1797503814273.png)
 
 ### 5. 平台内置工具矩阵
 
@@ -92,7 +92,7 @@
 - **用量与预算**：模型设置支持每日 token 上限与输入/输出单价；「智能体运营 → 用量与预算」统计每日 token、费用与工具调用情况。
 - **斜杠命令与快捷指令**：输入 `/` 弹出命令与技能面板（`/new` 新建会话、`/stop` 暂停分析、`/skill:<名称>` 强制技能）；支持自定义快捷指令模板。
 
-![image-20261217192956152](https://gitee.com/star3119391396/cloudimage/raw/master/img/image-20261217192956152.png)
+![image-20261217192956152](%E5%9B%BE%E7%89%87%E6%96%87%E4%BB%B6/README/assets/image-20261217192956152.png)
 
 ### 7. 发现复核与态势感知闭环
 
@@ -100,7 +100,7 @@
 - 人工在复核页确认、标误报或填写原因后，新发现/待复核/已确认会计入态势感知的 Agent 漏洞统计与近 7 天风险趋势。
 - 态势感知同时展示总资产、今日任务与新增资产、Nuclei 漏洞分布、GitHub 监控概览。
 
-![3](https://gitee.com/star3119391396/cloudimage/raw/master/img/3.png)
+![3](%E5%9B%BE%E7%89%87%E6%96%87%E4%BB%B6/README/assets/3.png)
 
 ### 8. 平台自带 MCP 服务端（对外只读桥接）
 
@@ -143,7 +143,7 @@ flowchart TD
 - 单账号安全部署：管理员登录、改密、接口令牌与登录限流；后端仅在本机暴露，数据库与队列不对外映射端口。
 - **工具库**：**nmap、nuclei、massdns 等外部工具按需安装与健康检查，支持工具级代理参数，缺失工具会在页面顶部提示。**
 
-![image-20261217192757453](https://gitee.com/star3119391396/cloudimage/raw/master/img/image-20261217192757453.png)
+![image-20261217192757453](%E5%9B%BE%E7%89%87%E6%96%87%E4%BB%B6/README/assets/image-20261217192757453.png)
 
 ---
 
@@ -227,7 +227,6 @@ xingxun/
 ├── mcp_plugin/              # 平台内置 MCP 服务端协议、适配器与 stdio 桥接
 ├── updater/                 # 可选更新组件
 ├── docker-compose.yml       # 服务编排
-├── docker-compose.wsl.yml   # WSL 本地调试覆盖配置
 ├── .env.example             # 环境变量示例
 ├── DEPLOYMENT.md            # 部署细节说明
 └── data/                    # 运行时数据（不提交到仓库）
@@ -239,7 +238,7 @@ xingxun/
 
 ### 环境要求
 
-- Linux 服务器（推荐）或启用 WSL2 的 Windows
+- Linux 服务器（x86_64）
 - Docker 与 Docker Compose v2
 - 建议配置：2 核 4GB 及以上；`docker-compose.yml` 已为 1 核 4GB 个人服务器设置了保守的 CPU 上限，可在 `.env` 中调整
 
@@ -322,7 +321,7 @@ docker compose up -d --build
 
 运行中的 MongoDB / RabbitMQ 目录请放在 Linux 本地文件系统，不要多个实例共用；升级时不要删除 `data/`，也不要使用 `docker compose down -v`。
 
-更多部署细节（WSL 本地调试、单独重建某个服务等）参见 [DEPLOYMENT.md](DEPLOYMENT.md)。
+更多部署细节（数据目录、常用运维命令与升级说明）参见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
 ---
 
